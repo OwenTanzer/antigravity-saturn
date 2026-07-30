@@ -28,6 +28,11 @@ Assert-True ($resident.Contains("ProcessName -ne 'WindowsTerminal'")) 'Saturn ma
 Assert-True (-not $resident.Contains("tabTitle={2}")) 'Saturn persists the captured terminal tab title in its log'
 Assert-True ($resident.Contains('Antigravity CLI')) 'Saturn status card is missing'
 Assert-True ($resident.Contains('card-collapsed.flag')) 'Saturn card collapse state is not remembered'
+Assert-True ($resident.Contains('$MAXCARDS = 3')) 'Saturn does not expose the three-card stack'
+Assert-True ($resident.Contains('Get-SessionStatuses')) 'Saturn does not group status by conversation'
+Assert-True ($resident.Contains('Focus-Session')) 'Saturn cards do not focus their own sessions'
+Assert-True ($resident.Contains("'dismissed'")) 'Saturn per-card dismissal store is missing'
+Assert-True ($resident.Contains("'names'")) 'Saturn per-card rename store is missing'
 
 $smokeRoot = Join-Path ([IO.Path]::GetTempPath()) ('saturn-smoke-' + [Guid]::NewGuid().ToString('N'))
 try {

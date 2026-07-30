@@ -6,10 +6,10 @@ A lightweight Windows desktop Saturn driven by Google Antigravity 2.0 hooks and 
 
 - Antigravity hooks write privacy-safe state events to `~/.gemini/antigravity-saturn/events/`.
 - The resident sidecar renders Saturn as a 148 px topmost, non-activating window.
-- Active states show one compact privacy-safe card: `Antigravity CLI · Working/Done/Needs attention`.
-- Every hook tags its own Windows Terminal session with a Saturn-specific title derived from a short hash of `WT_SESSION`. A stationary left click searches every Terminal window for that exact marker, selects the remembered tab, then restores and focuses its owning window. A missing or ambiguous marker fails honestly instead of activating another agent's terminal. A native Antigravity desktop-process window remains the non-Terminal fallback.
+- Active conversations show up to three compact privacy-safe cards, with a `+N` overflow count when more are active. Default titles use a short conversation hash (`Antigravity CLI [abcd]`) and the pencil button saves a custom local name.
+- Every hook tags its own Windows Terminal session with a Saturn-specific title derived from a short hash of `WT_SESSION`. Clicking a card searches every Terminal window for that card's exact marker, selects its own tab, then restores and focuses its owning window. Clicking Saturn focuses the most recently active Antigravity session even when its card is dismissed or the stack is collapsed. A missing or ambiguous marker fails honestly instead of activating another agent's terminal. A native Antigravity desktop-process window remains the single-session non-Terminal fallback.
 - A deliberate drag moves Saturn and remembers its independent position.
-- Double-click Saturn, double-click the card, click the card's `x`, or use **Show status card** in the right-click menu to collapse/restore cards. The choice is remembered.
+- A card's `x` dismisses only that conversation until its next activity, which automatically resurfaces it. Double-click Saturn or a card, or use **Show status cards** in the right-click menu, to collapse/restore the whole stack. The global choice is remembered.
 - A failed focus attempt gives honest shake feedback instead of activating an unrelated window.
 - The resident uses its own mutex, PID file, position file, data root, and event namespace, so it does not share Claude Moon state.
 
@@ -37,7 +37,7 @@ Terminal targeting follows Microsoft's documentation for [shell-controlled tab t
 | `PostToolUse` | working | tool completed successfully |
 | `PostToolUse` with `error` | attention | reliable error evidence; uses the working frame plus motion |
 | `Stop` with `fullyIdle: false` | working | background work still exists |
-| idle `Stop` | done | done expression lasts ten seconds, then returns to idle |
+| idle `Stop` | done | done expression and card remain available for thirty minutes |
 | errored `Stop` | attention | reliable execution-error evidence |
 
 There is no documented universal “waiting for user” event. Saturn does not scrape the UI or guess. `attention` is reserved for explicit hook errors.
@@ -58,9 +58,10 @@ Runtime data is retained by default. Add `-RemoveData` to remove `~/.gemini/anti
 
 ```powershell
 node tests\hook-adapter.test.js
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\card-model.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\verify-package.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\install-roundtrip.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\measure-coexistence.ps1 -Seconds 30
 ```
 
-`tests/verify-package.ps1` checks the native plugin schema, unique coexistence identifiers, 360×360 alpha assets, and a non-GUI resident smoke path.
+`tests/card-model.ps1` verifies per-conversation grouping, independent terminal targets, dismissal, and rename state. `tests/verify-package.ps1` checks the native plugin schema, unique coexistence identifiers, 360×360 alpha assets, and a non-GUI resident smoke path.
