@@ -1,27 +1,27 @@
 {
-    "measuredAt":  "2026-07-30T23:20:20.9557661+00:00",
-    "elapsedSeconds":  31.34,
+    "measuredAt":  "2026-07-30T21:16:14.5668532+00:00",
+    "elapsedSeconds":  15.6,
     "logicalProcessors":  8,
     "processes":  [
                       {
                           "label":  "claude-moon",
-                          "pid":  30672,
+                          "pid":  5288,
                           "aliveAtEnd":  true,
-                          "cpuSeconds":  2,
-                          "oneCorePercent":  6.38,
-                          "hostPercent":  0.798,
-                          "averageWorkingSetMiB":  64.1,
-                          "peakWorkingSetMiB":  64.55
+                          "cpuSeconds":  1,
+                          "oneCorePercent":  6.41,
+                          "hostPercent":  0.801,
+                          "averageWorkingSetMiB":  117.84,
+                          "peakWorkingSetMiB":  117.86
                       },
                       {
                           "label":  "antigravity-saturn",
-                          "pid":  7876,
-                          "aliveAtEnd":  false,
+                          "pid":  15888,
+                          "aliveAtEnd":  true,
                           "cpuSeconds":  0,
                           "oneCorePercent":  0,
                           "hostPercent":  0,
-                          "averageWorkingSetMiB":  52.03,
-                          "peakWorkingSetMiB":  59.61
+                          "averageWorkingSetMiB":  119.16,
+                          "peakWorkingSetMiB":  119.18
                       }
                   ],
     "observations":  {
