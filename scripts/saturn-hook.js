@@ -41,8 +41,10 @@ function mapState(eventName, payload) {
     if (payload.error || payload.terminationReason === 'error' || payload.terminationReason === 'max_steps_exceeded') {
       return { state: 'attention', reason: 'execution-error' };
     }
-    if (payload.fullyIdle === false) return { state: 'working', reason: 'background-active' };
-    return { state: 'done', reason: 'execution-stopped' };
+    return {
+      state: 'done',
+      reason: payload.fullyIdle === false ? 'execution-stopped-background-active' : 'execution-stopped',
+    };
   }
   if (eventName === 'PostToolUse' && payload.error) {
     return { state: 'attention', reason: 'tool-error' };

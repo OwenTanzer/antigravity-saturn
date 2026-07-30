@@ -36,7 +36,7 @@ Terminal targeting follows Microsoft's documentation for [shell-controlled tab t
 | `PreToolUse` | working | adapter always returns `allow`; it never gates tools |
 | `PostToolUse` | working | tool completed successfully |
 | `PostToolUse` with `error` | attention | reliable error evidence; uses the working frame plus motion |
-| `Stop` with `fullyIdle: false` | working | background work still exists |
+| clean `Stop` with `fullyIdle: false` | done | the execution loop ended; background activity remains recorded as metadata |
 | idle `Stop` | done | done expression and card remain available for thirty minutes |
 | errored `Stop` | attention | reliable execution-error evidence |
 

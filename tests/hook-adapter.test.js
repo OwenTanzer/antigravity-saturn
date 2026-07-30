@@ -65,7 +65,7 @@ test('terminal identity is session-specific and the marker bypasses hook stdout'
   assert.equal(marker, `\u001b]0;Saturn - Antigravity CLI [${key}]\u0007`);
 });
 
-test('reliable errors surface attention and background stops remain working', (t) => {
+test('reliable errors surface attention and every clean stop completes the card', (t) => {
   const dataRoot = fs.mkdtempSync(path.join(__dirname, '.tmp-saturn-hook-'));
   t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
   invoke(dataRoot, 'PostToolUse', { conversationId: 'a', error: 'failed' });
@@ -73,5 +73,7 @@ test('reliable errors surface attention and background stops remain working', (t
   const records = fs.readdirSync(path.join(dataRoot, 'events')).sort()
     .map((name) => JSON.parse(fs.readFileSync(path.join(dataRoot, 'events', name), 'utf8')));
   assert.equal(records[0].state, 'attention');
-  assert.equal(records[1].state, 'working');
+  assert.equal(records[1].state, 'done');
+  assert.equal(records[1].reason, 'execution-stopped-background-active');
+  assert.equal(records[1].fullyIdle, false);
 });

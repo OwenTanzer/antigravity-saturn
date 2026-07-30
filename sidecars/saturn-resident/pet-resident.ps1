@@ -297,7 +297,12 @@ function Get-SessionStatuses {
     switch ([string]$event.state) {
       'done' { if ($age -le 1800000) { $state = 'done' } }
       'attention' { if ($age -le 1800000) { $state = 'attention' } }
-      'working' { if ($age -le 1800000) { $state = 'working' } }
+      'working' {
+        if ($age -le 1800000) {
+          if ([string]$event.event -eq 'Stop' -and [string]$event.reason -eq 'background-active') { $state = 'done' }
+          else { $state = 'working' }
+        }
+      }
     }
     $latest[$sid] = [pscustomobject]@{
       sessionId = $sid; state = $state; timestampMs = $timestampMs

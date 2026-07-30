@@ -8,13 +8,13 @@ function Assert-True([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
-function Write-Event([string]$Name, [string]$SessionId, [string]$State, [long]$TimestampMs, [int]$HostPid, [int]$TerminalPid, [string]$TerminalKey) {
+function Write-Event([string]$Name, [string]$SessionId, [string]$State, [long]$TimestampMs, [int]$HostPid, [int]$TerminalPid, [string]$TerminalKey, [string]$Event = 'PreInvocation', [string]$Reason = 'test') {
   $record = [ordered]@{
     version = 1
     source = 'antigravity'
-    event = 'PreInvocation'
+    event = $Event
     state = $State
-    reason = 'test'
+    reason = $Reason
     conversationKey = $SessionId
     hookParentPid = $HostPid
     hostPid = $HostPid
@@ -35,7 +35,7 @@ try {
   Write-Event '0000000000005-9-a.json' $a 'done' ($now - 1000) 105 9001 '5555555555'
   Write-Event '0000000000004-1-b.json' $b 'attention' ($now - 2000) 104 9001 '4444444444'
   Write-Event '0000000000003-1-c.json' $c 'working' ($now - 3000) 103 9001 '3333333333'
-  Write-Event '0000000000002-1-d.json' $d 'working' ($now - 4000) 102 9001 '2222222222'
+  Write-Event '0000000000002-1-d.json' $d 'working' ($now - 4000) 102 9001 '2222222222' 'Stop' 'background-active'
 
   $dismissDir = Join-Path $dataRoot 'dismissed'
   $namesDir = Join-Path $dataRoot 'names'
@@ -55,6 +55,8 @@ try {
   Assert-True ($bm.dismissed -eq $true) 'per-card dismissal did not bind to the current event'
   $cm = $model | Where-Object { $_.sessionId -eq $c }
   Assert-True ($cm.title -eq 'Backend constellation') 'per-card rename was not restored'
+  $dm = $model | Where-Object { $_.sessionId -eq $d }
+  Assert-True ($dm.state -eq 'done') 'legacy background-active Stop event did not settle to done'
   Assert-True (($model | Select-Object -ExpandProperty terminalKey | Select-Object -Unique).Count -eq 4) 'terminal targets collapsed across conversations'
   Write-Output 'Antigravity Saturn card model verification passed.'
 } finally {
