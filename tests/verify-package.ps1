@@ -34,6 +34,7 @@ Assert-True ($resident.Contains('Get-CardBackground')) 'Saturn cards do not expo
 Assert-True ($resident.Contains('exact-terminal-tab')) 'Saturn CLI cards do not declare exact-tab routing'
 Assert-True ($resident.Contains('Focus-SaturnDefault')) 'Saturn stationary clicks are not desktop-first'
 Assert-True ($resident.Contains('[SaturnNative]::FindAntigravityWindow()')) 'Saturn cannot foreground the Antigravity desktop app'
+Assert-True (-not $resident.Contains('if ($window -eq [IntPtr]::Zero) { $window = [SaturnNative]::FindAntigravityWindow() }')) 'generic cards may fall back to an unrelated desktop window'
 Assert-True ($resident.Contains("ProcessName -ne 'WindowsTerminal'")) 'Saturn may still activate Windows Terminal through an arbitrary MainWindowHandle'
 Assert-True (-not $resident.Contains("tabTitle={2}")) 'Saturn persists the captured terminal tab title in its log'
 Assert-True ($resident.Contains('Antigravity CLI')) 'Saturn status card is missing'

@@ -289,6 +289,8 @@ function Get-CardId([string]$SourceKind, [string]$ConversationKey) {
 function Get-SessionStatuses {
   $latest = @{}
   $eventsBySession = @{}
+  $eventRows = @()
+  $explicitSourcesByConversation = @{}
   $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   foreach ($file in @(Get-ChildItem -LiteralPath $eventsDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
     $event = $null
@@ -296,12 +298,41 @@ function Get-SessionStatuses {
     if (-not $event) { continue }
     $conversationKey = [string]$event.conversationKey
     if ($conversationKey -notmatch '^[0-9a-f]{20}$') { continue }
-    $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
-    $sid = Get-CardId $sourceKind $conversationKey
     $timestampMs = 0L
     if (-not [long]::TryParse(($event.timestampMs + ''), [ref]$timestampMs)) { continue }
+    $hasExplicitSource = [bool]$event.PSObject.Properties['sourceKind']
+    if ($hasExplicitSource) {
+      $explicitSource = Normalize-SourceKind ([string]$event.sourceKind)
+      if (-not $explicitSourcesByConversation.ContainsKey($conversationKey)) { $explicitSourcesByConversation[$conversationKey] = @{} }
+      $explicitSourcesByConversation[$conversationKey][$explicitSource] = $true
+    }
+    $eventRows += [pscustomobject]@{
+      event = $event; fileName = $file.Name; timestampMs = $timestampMs
+      conversationKey = $conversationKey; hasExplicitSource = $hasExplicitSource
+    }
+  }
+  foreach ($row in $eventRows) {
+    $event = $row.event
+    $conversationKey = [string]$row.conversationKey
+    if ($row.hasExplicitSource) {
+      $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
+    } else {
+      $terminalPid = 0
+      if ($event.PSObject.Properties['terminalPid']) { [void][int]::TryParse(($event.terminalPid + ''), [ref]$terminalPid) }
+      $hasTerminalKey = $event.PSObject.Properties['terminalKey'] -and (($event.terminalKey + '') -match '^[0-9a-f]{10}$')
+      $knownSources = @()
+      if ($explicitSourcesByConversation.ContainsKey($conversationKey)) { $knownSources = @($explicitSourcesByConversation[$conversationKey].Keys) }
+      if ($terminalPid -gt 0 -or $hasTerminalKey) { $sourceKind = 'antigravity-cli' }
+      elseif ($knownSources -contains 'antigravity-desktop') { $sourceKind = 'antigravity-desktop' }
+      elseif ($knownSources.Count -eq 1) { $sourceKind = [string]$knownSources[0] }
+      else { $sourceKind = 'antigravity' }
+    }
+    $sid = Get-CardId $sourceKind $conversationKey
     if (-not $eventsBySession.ContainsKey($sid)) { $eventsBySession[$sid] = @() }
-    $eventsBySession[$sid] += [pscustomobject]@{ event = $event; fileName = $file.Name; timestampMs = $timestampMs }
+    $eventsBySession[$sid] += [pscustomobject]@{
+      event = $event; fileName = $row.fileName; timestampMs = $row.timestampMs
+      sourceKind = $sourceKind; isLegacy = -not $row.hasExplicitSource
+    }
   }
   foreach ($sid in @($eventsBySession.Keys)) {
     $sessionEvents = @($eventsBySession[$sid])
@@ -317,7 +348,8 @@ function Get-SessionStatuses {
     $event = $selected.event
     $timestampMs = [long]$selected.timestampMs
     $conversationKey = [string]$event.conversationKey
-    $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
+    $sourceKind = [string]$selected.sourceKind
+    $hasLegacyIdentity = @($sessionEvents | Where-Object { $_.isLegacy }).Count -gt 0
     $age = $nowMs - $timestampMs; if ($age -lt 0) { $age = 0 }
     $hostPid = 0
     if ($event.PSObject.Properties['hostPid']) { [void][int]::TryParse(($event.hostPid + ''), [ref]$hostPid) }
@@ -340,6 +372,7 @@ function Get-SessionStatuses {
     $latest[$sid] = [pscustomobject]@{
       sessionId = $sid; state = $state; timestampMs = $timestampMs
       conversationKey = $conversationKey; sourceKind = $sourceKind
+      hasLegacyIdentity = $hasLegacyIdentity
       hostPid = $hostPid; terminalPid = $terminalPid; terminalKey = $terminalKey
       eventId = $selected.fileName
     }
@@ -350,6 +383,7 @@ function Get-SessionStatuses {
 function Get-SessionName($Status) {
   if (-not $Status) { return 'Antigravity' }
   $custom = (Read-Utf8 (Get-NamePath ([string]$Status.sessionId))).Trim()
+  if (-not $custom -and $Status.hasLegacyIdentity) { $custom = (Read-Utf8 (Get-NamePath ([string]$Status.conversationKey))).Trim() }
   if ($custom) { return $custom }
   $suffix = ''
   if (($Status.conversationKey + '') -match '^[0-9a-f]{20}$') { $suffix = (' [{0}]' -f ([string]$Status.conversationKey).Substring(0, 4)) }
@@ -363,6 +397,7 @@ function Get-SessionName($Status) {
 function Test-SessionDismissed($Status) {
   if (-not $Status) { return $false }
   $dismissedEvent = (Read-Utf8 (Get-DismissPath $Status.sessionId)).Trim()
+  if (-not $dismissedEvent -and $Status.hasLegacyIdentity) { $dismissedEvent = (Read-Utf8 (Get-DismissPath $Status.conversationKey)).Trim() }
   return [bool]($dismissedEvent -and $dismissedEvent -eq $Status.eventId)
 }
 
@@ -758,7 +793,6 @@ function Focus-Session([string]$SessionId) {
     }
     default {
       $window = Find-HostWindow $targetPid
-      if ($window -eq [IntPtr]::Zero) { $window = [SaturnNative]::FindAntigravityWindow() }
     }
   }
   $ok = [SaturnNative]::Activate($window)
