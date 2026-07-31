@@ -10,6 +10,9 @@ const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_EVENT_FILES = 500;
 const KEEP_EVENT_FILES = 400;
 const TAB_TITLE_PREFIX = 'Saturn - Antigravity CLI';
+const SOURCE_DESKTOP = 'antigravity-desktop';
+const SOURCE_CLI = 'antigravity-cli';
+const SOURCE_GENERIC = 'antigravity';
 const KNOWN_EVENTS = new Set([
   'PreInvocation',
   'PostInvocation',
@@ -59,6 +62,14 @@ function conversationKey(value) {
   const raw = typeof value === 'string' && value ? value : 'unknown';
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 20);
 }
+function sourceKind(transcriptPath) {
+  if (typeof transcriptPath !== 'string' || !transcriptPath.trim()) return SOURCE_GENERIC;
+  const normalized = transcriptPath.trim().replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase();
+  if (/(^|\/)\.gemini\/antigravity-cli(?:\/|$)/.test(normalized)) return SOURCE_CLI;
+  if (/(^|\/)\.gemini\/antigravity(?:\/|$)/.test(normalized)) return SOURCE_DESKTOP;
+  return SOURCE_GENERIC;
+}
+
 
 function terminalKey(env = process.env) {
   const session = typeof env.WT_SESSION === 'string' ? env.WT_SESSION.trim() : '';
@@ -123,20 +134,24 @@ function discoverHostProcess(parentPid = process.ppid) {
 
 function normalizeEvent(eventName, payload, now = Date.now(), host = discoverHostProcess()) {
   const mapped = mapState(eventName, payload);
+  const normalizedSource = sourceKind(payload.transcriptPath);
   const record = {
     version: 1,
     source: 'antigravity',
     event: eventName,
+    sourceKind: normalizedSource,
     state: mapped.state,
     reason: mapped.reason,
     conversationKey: conversationKey(payload.conversationId),
     hookParentPid: host.hookParentPid,
     hostPid: host.hostPid,
-    terminalPid: host.terminalPid,
     timestampMs: now,
   };
-  if (typeof host.terminalKey === 'string' && /^[0-9a-f]{10}$/.test(host.terminalKey)) {
-    record.terminalKey = host.terminalKey;
+  if (normalizedSource === SOURCE_CLI) {
+    record.terminalPid = host.terminalPid;
+    if (typeof host.terminalKey === 'string' && /^[0-9a-f]{10}$/.test(host.terminalKey)) {
+      record.terminalKey = host.terminalKey;
+    }
   }
 
   if (Number.isInteger(payload.stepIdx)) record.stepIdx = payload.stepIdx;
@@ -207,12 +222,17 @@ function main() {
   process.stdin.on('end', () => {
     let response = responseFor(eventName);
     try {
+      const payload = parseInput(input);
       const host = discoverHostProcess();
-      host.terminalKey = terminalKey();
-      const title = terminalTitle(host.terminalKey);
-      markTerminalTab(title);
-      response = handle(eventName, parseInput(input), { host });
-      markTerminalTab(title);
+      const normalizedSource = sourceKind(payload.transcriptPath);
+      let title = '';
+      if (normalizedSource === SOURCE_CLI) {
+        host.terminalKey = terminalKey();
+        title = terminalTitle(host.terminalKey);
+        markTerminalTab(title);
+      }
+      response = handle(eventName, payload, { host });
+      if (title) markTerminalTab(title);
     } catch { /* hooks must remain non-blocking */ }
     process.stdout.write(`${JSON.stringify(response)}\n`);
   });
@@ -231,6 +251,7 @@ module.exports = {
   parseInput,
   responseFor,
   terminalKey,
+  sourceKind,
   terminalTitle,
   writeEvent,
 };

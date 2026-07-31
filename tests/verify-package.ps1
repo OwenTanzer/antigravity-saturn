@@ -11,6 +11,7 @@ $sidecar = Get-Content -Raw -LiteralPath (Join-Path $root 'sidecars\saturn-resid
 $residentPath = Join-Path $root 'sidecars\saturn-resident\pet-resident.ps1'
 $resident = Get-Content -Raw -LiteralPath $residentPath
 
+$adapter = Get-Content -Raw -LiteralPath (Join-Path $root 'scripts\saturn-hook.js')
 Assert-True ($plugin.name -eq 'antigravity-saturn') 'plugin name mismatch'
 foreach ($event in @('PreInvocation','PostInvocation','PreToolUse','PostToolUse','Stop')) {
   Assert-True ($null -ne $hooks.'saturn-state'.$event) "missing hook event: $event"
@@ -24,6 +25,16 @@ Assert-True (-not $resident.Contains('.claude\pet-data')) 'Saturn collides with 
 Assert-True ($resident.Contains('Find-HostWindow')) 'Saturn does not resolve CLI host terminals'
 Assert-True ($resident.Contains('Find-MarkedTerminalTarget')) 'Saturn does not search all Windows Terminal windows for its marked tab'
 Assert-True ($resident.Contains('Saturn - Antigravity CLI')) 'Saturn terminal marker is missing'
+Assert-True ($adapter.Contains('sourceKind')) 'Saturn hook events do not persist normalized source kind'
+Assert-True ($adapter.Contains("'antigravity-desktop'")) 'Saturn hook adapter cannot classify desktop conversations'
+Assert-True ($adapter.Contains("'antigravity-cli'")) 'Saturn hook adapter cannot classify CLI conversations'
+Assert-True ($resident.Contains('Get-CardId')) 'Saturn does not use composite source-aware card identities'
+Assert-True ($resident.Contains('Antigravity Desktop')) 'Saturn desktop card title is missing'
+Assert-True ($resident.Contains('Get-CardBackground')) 'Saturn cards do not expose source-specific treatment'
+Assert-True ($resident.Contains('exact-terminal-tab')) 'Saturn CLI cards do not declare exact-tab routing'
+Assert-True ($resident.Contains('Focus-SaturnDefault')) 'Saturn stationary clicks are not desktop-first'
+Assert-True ($resident.Contains('[SaturnNative]::FindAntigravityWindow()')) 'Saturn cannot foreground the Antigravity desktop app'
+Assert-True (-not $resident.Contains('if ($window -eq [IntPtr]::Zero) { $window = [SaturnNative]::FindAntigravityWindow() }')) 'generic cards may fall back to an unrelated desktop window'
 Assert-True ($resident.Contains("ProcessName -ne 'WindowsTerminal'")) 'Saturn may still activate Windows Terminal through an arbitrary MainWindowHandle'
 Assert-True (-not $resident.Contains("tabTitle={2}")) 'Saturn persists the captured terminal tab title in its log'
 Assert-True ($resident.Contains('Antigravity CLI')) 'Saturn status card is missing'

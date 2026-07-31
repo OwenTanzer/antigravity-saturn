@@ -6,8 +6,8 @@ A lightweight Windows desktop Saturn driven by Google Antigravity 2.0 hooks and 
 
 - Antigravity hooks write privacy-safe state events to `~/.gemini/antigravity-saturn/events/`.
 - The resident sidecar renders Saturn as a 148 px topmost, non-activating window.
-- Active conversations show up to three compact privacy-safe cards, with a `+N` overflow count when more are active. Default titles use a short conversation hash (`Antigravity CLI [abcd]`) and the pencil button saves a custom local name.
-- Every hook tags its own Windows Terminal session with a Saturn-specific title derived from a short hash of `WT_SESSION`. Clicking a card searches every Terminal window for that card's exact marker, selects its own tab, then restores and focuses its owning window. Clicking Saturn focuses the most recently active Antigravity session even when its card is dismissed or the stack is collapsed. A missing or ambiguous marker fails honestly instead of activating another agent's terminal. A native Antigravity desktop-process window remains the single-session non-Terminal fallback.
+- Active conversations show up to three compact privacy-safe cards, with a `+N` overflow count when more are active. Desktop and CLI conversations remain independent even if their hashed conversation keys match. Default titles are `Antigravity Desktop [abcd]` and `Antigravity CLI [abcd]`; an unrecognized generic source uses `Antigravity [abcd]`. Desktop cards use a pale blue tint, CLI cards retain the cream treatment, and generic cards use gray. State-dot colors keep the same working, attention, and done meanings. The pencil button saves a source-specific custom local name.
+- CLI hooks tag their own Windows Terminal session with a Saturn-specific title derived from a short hash of `WT_SESSION`. Clicking a CLI card searches every Terminal window for that card's exact marker, selects its own tab, then restores and focuses its owning window. Clicking any desktop card restores and foregrounds the Antigravity application; multiple desktop cards intentionally share that target without claiming in-app conversation selection. A stationary click on Saturn always prefers an open Antigravity desktop window, then falls back to the freshest unexpired CLI card's exact Terminal tab. Missing or ambiguous targets fail honestly instead of activating an unrelated window.
 - A deliberate drag moves Saturn and remembers its independent position.
 - A card's `x` dismisses only that conversation until its next activity, which automatically resurfaces it. Double-click Saturn or a card, or use **Show status cards** in the right-click menu, to collapse/restore the whole stack. The global choice is remembered.
 - A failed focus attempt gives honest shake feedback instead of activating an unrelated window.
@@ -42,9 +42,20 @@ Terminal targeting follows Microsoft's documentation for [shell-controlled tab t
 
 There is no documented universal “waiting for user” event. Saturn does not scrape the UI or guess. `attention` is reserved for explicit hook errors.
 
+Before writing an event, the adapter classifies the transcript root in memory:
+
+| Transcript root | Persisted `sourceKind` |
+| --- | --- |
+| `~/.gemini/antigravity/` | `antigravity-desktop` |
+| `~/.gemini/antigravity-cli/` | `antigravity-cli` |
+| missing or unrecognized root | `antigravity` |
+
+The unrecognized case deliberately fails closed to a generic Antigravity source instead of guessing CLI. The raw transcript path is discarded after classification.
+
+
 ## Privacy and storage
 
-The adapter deliberately does not persist prompts, tool arguments, transcript paths, artifact paths, workspace paths, raw conversation IDs, or observed tab titles. It stores only the hook name, normalized state/reason, selected numeric counters, workspace count, local process IDs used for terminal focusing, timestamps, a short SHA-256 conversation key, and a ten-character hash of Windows Terminal's per-tab `WT_SESSION` identifier. State writes are atomic unique-file renames. The event directory is capped opportunistically at 500 files and pruned back to 400.
+The adapter deliberately does not persist prompts, tool arguments, transcript paths, artifact paths, workspace paths, raw conversation IDs, or observed tab titles. It stores only the hook name, normalized source kind and state/reason, selected numeric counters, workspace count, timestamps, and a short SHA-256 conversation key. CLI records additionally store local process IDs used for terminal focusing and a ten-character hash of Windows Terminal's per-tab `WT_SESSION` identifier; desktop and generic records do not store a Terminal target. Card names and dismissals use the normalized source kind plus conversation key, so no raw identifier is introduced. State writes are atomic unique-file renames. The event directory is capped opportunistically at 500 files and pruned back to 400.
 
 ## Uninstall
 
@@ -64,4 +75,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\install-roundtrip.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\measure-coexistence.ps1 -Seconds 30
 ```
 
-`tests/card-model.ps1` verifies per-conversation grouping, independent terminal targets, dismissal, and rename state. `tests/verify-package.ps1` checks the native plugin schema, unique coexistence identifiers, 360×360 alpha assets, and a non-GUI resident smoke path.
+`tests/card-model.ps1` verifies mixed desktop/CLI grouping, composite identities, source-specific titles and treatments, exact focus routes, priority, overflow, TTL expiry, dismissal, rename state, and independent CLI targets. `tests/verify-package.ps1` checks the native plugin schema, unique coexistence identifiers, 360×360 alpha assets, source-aware routing markers, and a non-GUI resident smoke path.
