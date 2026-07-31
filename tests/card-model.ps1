@@ -37,7 +37,8 @@ try {
   $cliA = 'antigravity-cli--' + $a
 
   Write-Event '0000000000001-1-desktop-a.json' 'antigravity-desktop' $a 'working' ($now - 5000) 101 0 ''
-  Write-Event '0000000000008-9-desktop-a.json' 'antigravity-desktop' $a 'done' ($now - 1000) 105 0 ''
+  Write-Event '0000000000008-9-desktop-a.json' 'antigravity-desktop' $a 'done' ($now - 1000) 105 0 '' 'Stop' 'execution-stopped'
+  Write-Event '0000000000009-3-desktop-a.json' 'antigravity-desktop' $a 'working' ($now - 500) 106 0 '' 'PostToolUse' 'tool-finished'
   Write-Event '0000000000006-1-desktop-b.json' 'antigravity-desktop' $b 'attention' ($now - 2000) 104 0 ''
   Write-Event '0000000000007-1-cli-a.json' 'antigravity-cli' $a 'working' ($now - 1500) 203 9001 '7777777777'
   Write-Event '0000000000005-1-cli-c.json' 'antigravity-cli' $c 'working' ($now - 2500) 202 9001 '5555555555' 'Stop' 'background-active'
@@ -61,7 +62,7 @@ try {
   Assert-True ($desktopSessions.Count -eq 2) 'two simultaneous desktop conversations did not remain independent'
   Assert-True (($model | Select-Object -ExpandProperty sessionId | Select-Object -Unique).Count -eq 6) 'composite card identities collided'
   $desktopAModel = $model | Where-Object { $_.sessionId -eq $desktopA }
-  Assert-True ($desktopAModel.state -eq 'done' -and $desktopAModel.hostPid -eq 105) 'latest desktop event did not win'
+  Assert-True ($desktopAModel.state -eq 'done' -and $desktopAModel.hostPid -eq 105) 'late cleanup event overwrote the settled desktop state'
   Assert-True ($desktopAModel.title -eq 'Antigravity Desktop [aaaa]') 'desktop default title is incorrect'
   Assert-True ($desktopAModel.terminalPid -eq 0 -and -not $desktopAModel.terminalKey) 'desktop card retained a terminal target'
   $cliAModel = $model | Where-Object { $_.sessionId -eq $cliA }
@@ -83,6 +84,13 @@ try {
   Assert-True ($parsed.collapsed -eq $true) 'mixed-source collapse state was not restored'
   Assert-True ($parsed.cliFallbackSessionId -eq $cliA) 'Saturn did not choose the freshest active CLI fallback'
   Assert-True ($desktopAModel.sourceTreatment -ne $cliAModel.sourceTreatment) 'desktop and CLI cards are not visually distinguished'
+
+  Write-Event '0000000000010-1-desktop-a.json' 'antigravity-desktop' $a 'working' ($now - 250) 107 0 '' 'PreInvocation' 'model-started'
+  $resumedRaw = & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $resident -CardModelTest -DataRoot $dataRoot
+  Assert-True ($LASTEXITCODE -eq 0) "resumed card model test path failed: $resumedRaw"
+  $resumed = (($resumedRaw -join [Environment]::NewLine) | ConvertFrom-Json)
+  $resumedDesktopA = @($resumed.sessions) | Where-Object { $_.sessionId -eq $desktopA }
+  Assert-True ($resumedDesktopA.state -eq 'working' -and $resumedDesktopA.hostPid -eq 107) 'new invocation did not supersede the settled desktop state'
   Write-Output 'Antigravity Saturn card model verification passed.'
 } finally {
   if (Test-Path -LiteralPath $dataRoot) { Remove-Item -LiteralPath $dataRoot -Recurse -Force }

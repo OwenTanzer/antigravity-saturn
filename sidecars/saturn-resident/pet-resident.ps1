@@ -288,6 +288,7 @@ function Get-CardId([string]$SourceKind, [string]$ConversationKey) {
 
 function Get-SessionStatuses {
   $latest = @{}
+  $eventsBySession = @{}
   $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   foreach ($file in @(Get-ChildItem -LiteralPath $eventsDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
     $event = $null
@@ -297,9 +298,26 @@ function Get-SessionStatuses {
     if ($conversationKey -notmatch '^[0-9a-f]{20}$') { continue }
     $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
     $sid = Get-CardId $sourceKind $conversationKey
-    if ($latest.ContainsKey($sid)) { continue }
     $timestampMs = 0L
     if (-not [long]::TryParse(($event.timestampMs + ''), [ref]$timestampMs)) { continue }
+    if (-not $eventsBySession.ContainsKey($sid)) { $eventsBySession[$sid] = @() }
+    $eventsBySession[$sid] += [pscustomobject]@{ event = $event; fileName = $file.Name; timestampMs = $timestampMs }
+  }
+  foreach ($sid in @($eventsBySession.Keys)) {
+    $sessionEvents = @($eventsBySession[$sid])
+    $selected = $sessionEvents[0]
+    $selectedEventName = [string]$selected.event.event
+    if ([string]$selected.event.state -eq 'working' -and $selectedEventName -in @('PostToolUse', 'PostInvocation')) {
+      foreach ($candidate in @($sessionEvents | Select-Object -Skip 1)) {
+        $candidateEventName = [string]$candidate.event.event
+        if ($candidateEventName -eq 'Stop') { $selected = $candidate; break }
+        if ($candidateEventName -in @('PreInvocation', 'PreToolUse')) { break }
+      }
+    }
+    $event = $selected.event
+    $timestampMs = [long]$selected.timestampMs
+    $conversationKey = [string]$event.conversationKey
+    $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
     $age = $nowMs - $timestampMs; if ($age -lt 0) { $age = 0 }
     $hostPid = 0
     if ($event.PSObject.Properties['hostPid']) { [void][int]::TryParse(($event.hostPid + ''), [ref]$hostPid) }
@@ -323,7 +341,7 @@ function Get-SessionStatuses {
       sessionId = $sid; state = $state; timestampMs = $timestampMs
       conversationKey = $conversationKey; sourceKind = $sourceKind
       hostPid = $hostPid; terminalPid = $terminalPid; terminalKey = $terminalKey
-      eventId = $file.Name
+      eventId = $selected.fileName
     }
   }
   return @($latest.Values | Sort-Object timestampMs -Descending)
