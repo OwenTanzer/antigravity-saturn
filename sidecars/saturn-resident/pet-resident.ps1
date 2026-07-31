@@ -274,6 +274,18 @@ if (-not $CardModelTest) {
 function Get-DismissPath([string]$SessionId) { return (Join-Path $dismissDir ($SessionId + '.dismiss')) }
 function Get-NamePath([string]$SessionId) { return (Join-Path $namesDir ($SessionId + '.name')) }
 
+function Normalize-SourceKind([string]$SourceKind) {
+  switch ($SourceKind) {
+    'antigravity-desktop' { return 'antigravity-desktop' }
+    'antigravity-cli' { return 'antigravity-cli' }
+    default { return 'antigravity' }
+  }
+}
+
+function Get-CardId([string]$SourceKind, [string]$ConversationKey) {
+  return ('{0}--{1}' -f (Normalize-SourceKind $SourceKind), $ConversationKey)
+}
+
 function Get-SessionStatuses {
   $latest = @{}
   $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -281,8 +293,11 @@ function Get-SessionStatuses {
     $event = $null
     try { $event = (Read-Utf8 $file.FullName) | ConvertFrom-Json } catch { continue }
     if (-not $event) { continue }
-    $sid = [string]$event.conversationKey
-    if ($sid -notmatch '^[0-9a-f]{20}$' -or $latest.ContainsKey($sid)) { continue }
+    $conversationKey = [string]$event.conversationKey
+    if ($conversationKey -notmatch '^[0-9a-f]{20}$') { continue }
+    $sourceKind = Normalize-SourceKind ([string]$event.sourceKind)
+    $sid = Get-CardId $sourceKind $conversationKey
+    if ($latest.ContainsKey($sid)) { continue }
     $timestampMs = 0L
     if (-not [long]::TryParse(($event.timestampMs + ''), [ref]$timestampMs)) { continue }
     $age = $nowMs - $timestampMs; if ($age -lt 0) { $age = 0 }
@@ -290,9 +305,9 @@ function Get-SessionStatuses {
     if ($event.PSObject.Properties['hostPid']) { [void][int]::TryParse(($event.hostPid + ''), [ref]$hostPid) }
     elseif ($event.PSObject.Properties['hookParentPid']) { [void][int]::TryParse(($event.hookParentPid + ''), [ref]$hostPid) }
     $terminalPid = 0
-    if ($event.PSObject.Properties['terminalPid']) { [void][int]::TryParse(($event.terminalPid + ''), [ref]$terminalPid) }
+    if ($sourceKind -eq 'antigravity-cli' -and $event.PSObject.Properties['terminalPid']) { [void][int]::TryParse(($event.terminalPid + ''), [ref]$terminalPid) }
     $terminalKey = ''
-    if ($event.PSObject.Properties['terminalKey'] -and (($event.terminalKey + '') -match '^[0-9a-f]{10}$')) { $terminalKey = [string]$event.terminalKey }
+    if ($sourceKind -eq 'antigravity-cli' -and $event.PSObject.Properties['terminalKey'] -and (($event.terminalKey + '') -match '^[0-9a-f]{10}$')) { $terminalKey = [string]$event.terminalKey }
     $state = 'idle'
     switch ([string]$event.state) {
       'done' { if ($age -le 1800000) { $state = 'done' } }
@@ -306,6 +321,7 @@ function Get-SessionStatuses {
     }
     $latest[$sid] = [pscustomobject]@{
       sessionId = $sid; state = $state; timestampMs = $timestampMs
+      conversationKey = $conversationKey; sourceKind = $sourceKind
       hostPid = $hostPid; terminalPid = $terminalPid; terminalKey = $terminalKey
       eventId = $file.Name
     }
@@ -313,11 +329,17 @@ function Get-SessionStatuses {
   return @($latest.Values | Sort-Object timestampMs -Descending)
 }
 
-function Get-SessionName([string]$SessionId) {
-  $custom = (Read-Utf8 (Get-NamePath $SessionId)).Trim()
+function Get-SessionName($Status) {
+  if (-not $Status) { return 'Antigravity' }
+  $custom = (Read-Utf8 (Get-NamePath ([string]$Status.sessionId))).Trim()
   if ($custom) { return $custom }
-  if ($SessionId -match '^[0-9a-f]{20}$') { return ('Antigravity CLI [{0}]' -f $SessionId.Substring(0, 4)) }
-  return 'Antigravity CLI'
+  $suffix = ''
+  if (($Status.conversationKey + '') -match '^[0-9a-f]{20}$') { $suffix = (' [{0}]' -f ([string]$Status.conversationKey).Substring(0, 4)) }
+  switch ([string]$Status.sourceKind) {
+    'antigravity-desktop' { return ('Antigravity Desktop{0}' -f $suffix) }
+    'antigravity-cli' { return ('Antigravity CLI{0}' -f $suffix) }
+    default { return ('Antigravity{0}' -f $suffix) }
+  }
 }
 
 function Test-SessionDismissed($Status) {
@@ -326,17 +348,73 @@ function Test-SessionDismissed($Status) {
   return [bool]($dismissedEvent -and $dismissedEvent -eq $Status.eventId)
 }
 
+function Get-StateRank([string]$State) {
+  switch ($State) { 'attention' { return 0 }; 'working' { return 1 }; 'done' { return 2 }; default { return 9 } }
+}
+
+function Get-SourceTreatment([string]$SourceKind) {
+  switch ($SourceKind) {
+    'antigravity-desktop' { return 'desktop-blue' }
+    'antigravity-cli' { return 'cli-cream' }
+    default { return 'generic-gray' }
+  }
+}
+
+function Get-SessionFocusRoute($Status) {
+  switch ([string]$Status.sourceKind) {
+    'antigravity-desktop' { return 'desktop-app' }
+    'antigravity-cli' { return 'exact-terminal-tab' }
+    default { return 'generic-antigravity' }
+  }
+}
+
+function Get-LatestActiveCliSession($Sessions) {
+  return @($Sessions | Where-Object { $_.sourceKind -eq 'antigravity-cli' -and $_.state -ne 'idle' } |
+    Sort-Object timestampMs -Descending | Select-Object -First 1)
+}
+
+function Get-CardBackground($Status, [bool]$Selected) {
+  switch ([string]$Status.sourceKind) {
+    'antigravity-desktop' {
+      if ($Selected) { return [System.Drawing.Color]::FromArgb(229, 238, 252) }
+      return [System.Drawing.Color]::FromArgb(240, 247, 255)
+    }
+    'antigravity-cli' {
+      if ($Selected) { return [System.Drawing.Color]::FromArgb(244, 238, 224) }
+      return [System.Drawing.Color]::FromArgb(250, 249, 245)
+    }
+    default {
+      if ($Selected) { return [System.Drawing.Color]::FromArgb(237, 237, 240) }
+      return [System.Drawing.Color]::FromArgb(248, 248, 250)
+    }
+  }
+}
+
 if ($CardModelTest) {
   $model = @()
   foreach ($status in @(Get-SessionStatuses)) {
     $model += [pscustomobject]@{
       sessionId = $status.sessionId; state = $status.state; timestampMs = $status.timestampMs
+      conversationKey = $status.conversationKey; sourceKind = $status.sourceKind
       hostPid = $status.hostPid; terminalPid = $status.terminalPid; terminalKey = $status.terminalKey
-      eventId = $status.eventId; title = Get-SessionName $status.sessionId
+      eventId = $status.eventId; title = Get-SessionName $status
+      sourceTreatment = Get-SourceTreatment $status.sourceKind
+      focusRoute = Get-SessionFocusRoute $status
       dismissed = Test-SessionDismissed $status
     }
   }
-  @($model) | ConvertTo-Json -Depth 4
+  $active = @($model | Where-Object { $_.state -ne 'idle' -and -not $_.dismissed } |
+    Sort-Object @{Expression={ Get-StateRank $_.state }}, @{Expression={$_.timestampMs};Descending=$true})
+  $latestCli = @(Get-LatestActiveCliSession $model)
+  $cliFallbackSessionId = ''
+  if ($latestCli.Count -gt 0) { $cliFallbackSessionId = [string]$latestCli[0].sessionId }
+  [pscustomobject]@{
+    sessions = @($model)
+    cards = @($active | Select-Object -First 3)
+    overflowCount = [Math]::Max(0, $active.Count - 3)
+    collapsed = Test-Path -LiteralPath $collapsePath
+    cliFallbackSessionId = $cliFallbackSessionId
+  } | ConvertTo-Json -Depth 5
   exit 0
 }
 
@@ -442,9 +520,6 @@ for ($i = 0; $i -lt $MAXCARDS; $i++) {
   $script:cardStates += $stateLabel; $script:cardEdits += $edit; $script:cardCloses += $close; $script:cardMore += $more
 }
 
-function Get-StateRank([string]$State) {
-  switch ($State) { 'attention' { return 0 }; 'working' { return 1 }; 'done' { return 2 }; default { return 9 } }
-}
 
 function Refresh-SessionModel {
   $script:sessions = @(Get-SessionStatuses)
@@ -487,10 +562,10 @@ function Update-Cards {
       'attention' { $label = 'Needs attention'; $color = [System.Drawing.Color]::FromArgb(214, 139, 45) }
       default { $label = 'Done'; $color = [System.Drawing.Color]::FromArgb(59, 166, 91) }
     }
-    $script:cardTitles[$i].Text = Get-SessionName $status.sessionId
+    $script:cardTitles[$i].Text = Get-SessionName $status
     $script:cardDots[$i].ForeColor = $color; $script:cardStates[$i].ForeColor = $color; $script:cardStates[$i].Text = $label
     $script:cardMore[$i].Text = $(if ($i -eq ($MAXCARDS - 1) -and $active.Count -gt $MAXCARDS) { '+' + ($active.Count - $MAXCARDS) } else { '' })
-    $card.BackColor = $(if ($script:selectedSid -eq $status.sessionId) { [System.Drawing.Color]::FromArgb(244, 238, 224) } else { [System.Drawing.Color]::FromArgb(250, 249, 245) })
+    $card.BackColor = Get-CardBackground $status ($script:selectedSid -eq $status.sessionId)
     if (-not $card.Visible) { $card.Show($form) }
   }
   Place-Cards
@@ -608,7 +683,7 @@ function Find-MarkedTerminalTarget([int]$TerminalPid, [string]$TerminalKey) {
 }
 
 function Remember-MarkedTerminalTarget([string]$SessionId, $Status) {
-  if (-not $Status) { return $false }
+  if (-not $Status -or $Status.sourceKind -ne 'antigravity-cli') { return $false }
   $target = Find-MarkedTerminalTarget ([int]$Status.terminalPid) ([string]$Status.terminalKey)
   if (-not $target) {
     [void]$script:targetCache.Remove($SessionId)
@@ -623,6 +698,7 @@ function Remember-MarkedTerminalTarget([string]$SessionId, $Status) {
 }
 
 function Select-SessionTerminal([string]$SessionId, $Status) {
+  if (-not $Status -or $Status.sourceKind -ne 'antigravity-cli') { return [IntPtr]::Zero }
   for ($attempt = 0; $attempt -lt 2; $attempt++) {
     $cached = $null
     if ($script:targetCache.ContainsKey($SessionId)) {
@@ -653,19 +729,41 @@ function Focus-Session([string]$SessionId) {
   }
   $status = $script:sessionsById[$SessionId]
   $targetPid = [int]$status.hostPid
+  $route = Get-SessionFocusRoute $status
   $window = [IntPtr]::Zero
   $tabSelected = $false
-  if ([int]$status.terminalPid -gt 0) {
-    $window = Select-SessionTerminal $SessionId $status
-    $tabSelected = ($window -ne [IntPtr]::Zero)
-  } else {
-    $window = Find-HostWindow $targetPid
-    if ($window -eq [IntPtr]::Zero -and $script:sessions.Count -eq 1) { $window = [SaturnNative]::FindAntigravityWindow() }
+  switch ($route) {
+    'desktop-app' { $window = [SaturnNative]::FindAntigravityWindow() }
+    'exact-terminal-tab' {
+      $window = Select-SessionTerminal $SessionId $status
+      $tabSelected = ($window -ne [IntPtr]::Zero)
+    }
+    default {
+      $window = Find-HostWindow $targetPid
+      if ($window -eq [IntPtr]::Zero) { $window = [SaturnNative]::FindAntigravityWindow() }
+    }
   }
   $ok = [SaturnNative]::Activate($window)
   if (-not $ok) { $script:shakeTicks = 8 }
   if ($ok) { $script:selectedSid = $SessionId; Update-Cards }
-  Write-Log ('focus sid={0} targetPid={1} hwnd={2} tabSelected={3} ok={4}' -f $SessionId.Substring(0, 6), $targetPid, $window.ToInt64(), [int]$tabSelected, [int]$ok)
+  Write-Log ('focus source={0} key={1} route={2} targetPid={3} hwnd={4} tabSelected={5} ok={6}' -f $status.sourceKind, $status.conversationKey.Substring(0, 6), $route, $targetPid, $window.ToInt64(), [int]$tabSelected, [int]$ok)
+}
+
+function Focus-SaturnDefault {
+  $desktopWindow = [SaturnNative]::FindAntigravityWindow()
+  if ($desktopWindow -ne [IntPtr]::Zero) {
+    $ok = [SaturnNative]::Activate($desktopWindow)
+    if (-not $ok) { $script:shakeTicks = 8 }
+    Write-Log ('focus-default route=desktop-app hwnd={0} ok={1}' -f $desktopWindow.ToInt64(), [int]$ok)
+    return
+  }
+  $latestCli = @(Get-LatestActiveCliSession $script:sessions)
+  if ($latestCli.Count -gt 0) {
+    Focus-Session ([string]$latestCli[0].sessionId)
+    return
+  }
+  $script:shakeTicks = 8
+  Write-Log 'focus-default no-target'
 }
 
 function Dismiss-SessionCard([int]$Index) {
@@ -681,7 +779,7 @@ function Dismiss-SessionCard([int]$Index) {
 function Rename-SessionCard([int]$Index) {
   if ($Index -lt 0 -or $Index -ge $MAXCARDS) { return }
   $sid = $script:rowSids[$Index]; if (-not $sid) { return }
-  $current = Get-SessionName $sid
+  $current = Get-SessionName $script:sessionsById[$sid]
   $value = [Microsoft.VisualBasic.Interaction]::InputBox('Name this Antigravity session:', 'Rename Saturn card', $current)
   $name = ([string]$value -replace '[\x00-\x1F\x7F]', ' ').Trim()
   if (-not $name) { return }
@@ -734,8 +832,8 @@ $form.add_MouseUp({ param($sender, $event)
       Write-Utf8 $posPath "$($script:x),$($script:y)"
       Write-Log 'gesture=drag'
     } else {
-      Write-Log ('gesture=click sid={0}' -f $(if ($script:latestSid) { $script:latestSid.Substring(0, 6) } else { 'none' }))
-      Focus-Session $script:latestSid
+      Write-Log 'gesture=click'
+      Focus-SaturnDefault
     }
   } elseif ($event.Button -eq [System.Windows.Forms.MouseButtons]::Right) {
     $menu.Show($form, $form.PointToClient([System.Windows.Forms.Cursor]::Position))
@@ -771,7 +869,7 @@ $timer.add_Tick({
     foreach ($sid in $script:rowSids) {
       if (-not $sid -or $script:targetCache.ContainsKey($sid)) { continue }
       $status = $script:sessionsById[$sid]
-      if ($status -and [int]$status.terminalPid -gt 0) {
+      if ($status -and $status.sourceKind -eq 'antigravity-cli' -and [int]$status.terminalPid -gt 0) {
         [void](Remember-MarkedTerminalTarget $sid $status)
         break
       }

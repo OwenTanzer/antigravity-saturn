@@ -20,7 +20,7 @@ test('hook contracts and normalized state records stay privacy-safe', (t) => {
   const common = {
     conversationId: 'the-real-conversation-id',
     workspacePaths: ['C:\\secret-project'],
-    transcriptPath: 'C:\\private\\transcript.jsonl',
+    transcriptPath: 'C:\\Users\\private\\.gemini\\antigravity-cli\\conversation\\transcript.jsonl',
     artifactDirectoryPath: 'C:\\private\\artifacts',
     prompt: 'DO NOT STORE THIS PROMPT',
   };
@@ -46,12 +46,48 @@ test('hook contracts and normalized state records stay privacy-safe', (t) => {
   const records = files.map((name) => JSON.parse(fs.readFileSync(path.join(eventDir, name), 'utf8')));
   assert.deepEqual(records.map((record) => record.state), ['working', 'working', 'working', 'working', 'done']);
   assert.equal(new Set(records.map((record) => record.conversationKey)).size, 1);
+  assert.equal(records.every((record) => record.sourceKind === 'antigravity-cli'), true);
+  assert.equal(records.every((record) => record.terminalPid === 789 && record.terminalKey === '0123456789'), true);
   assert.equal(records.every((record) => Number.isInteger(record.hookParentPid) && record.hookParentPid > 0), true);
-  assert.equal(records.every((record) => record.hostPid === 456 && record.terminalPid === 789 && record.terminalKey === '0123456789'), true);
+  assert.equal(records.every((record) => record.hostPid === 456), true);
   const persisted = JSON.stringify(records);
   for (const secret of ['the-real-conversation-id', 'secret-project', 'transcript.jsonl', 'DO NOT STORE THIS PROMPT', 'SECRET COMMAND']) {
     assert.equal(persisted.includes(secret), false, `persisted secret: ${secret}`);
   }
+});
+
+test('transcript roots classify desktop and CLI without persisting source paths', () => {
+  assert.equal(adapter.sourceKind('C:\\Users\\me\\.gemini\\antigravity-cli\\abc\\transcript.jsonl'), 'antigravity-cli');
+  assert.equal(adapter.sourceKind('/home/me/.gemini/antigravity/abc/transcript.jsonl'), 'antigravity-desktop');
+  assert.equal(adapter.sourceKind('C:\\Users\\me\\.GEMINI\\ANTIGRAVITY\\abc.jsonl'), 'antigravity-desktop');
+  assert.equal(adapter.sourceKind('D:\\unrecognized\\antigravity-cli\\abc.jsonl'), 'antigravity');
+  assert.equal(adapter.sourceKind(''), 'antigravity');
+
+  const host = {
+    hookParentPid: 123,
+    hostPid: 456,
+    terminalPid: 789,
+    terminalKey: '0123456789',
+  };
+  const cli = adapter.normalizeEvent('PreInvocation', {
+    conversationId: 'shared-id',
+    transcriptPath: 'C:\\Users\\me\\.gemini\\antigravity-cli\\shared.jsonl',
+  }, 1, host);
+  const desktop = adapter.normalizeEvent('PreInvocation', {
+    conversationId: 'shared-id',
+    transcriptPath: 'C:\\Users\\me\\.gemini\\antigravity\\shared.jsonl',
+  }, 2, host);
+  const generic = adapter.normalizeEvent('PreInvocation', {
+    conversationId: 'shared-id',
+    transcriptPath: 'C:\\unknown\\shared.jsonl',
+  }, 3, host);
+
+  assert.equal(cli.conversationKey, desktop.conversationKey);
+  assert.equal(cli.sourceKind, 'antigravity-cli');
+  assert.equal(desktop.sourceKind, 'antigravity-desktop');
+  assert.equal(generic.sourceKind, 'antigravity');
+  assert.equal(Object.hasOwn(desktop, 'terminalPid') || Object.hasOwn(desktop, 'terminalKey'), false);
+  assert.equal(Object.hasOwn(generic, 'terminalPid') || Object.hasOwn(generic, 'terminalKey'), false);
 });
 
 test('terminal identity is session-specific and the marker bypasses hook stdout', () => {
